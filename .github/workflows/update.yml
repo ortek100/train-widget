@@ -1,0 +1,33 @@
+name: Update timetable and publish
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+  schedule: # UTC. The Ministry publishes at about 20:00 Israel time; the later runs are retries.
+    - cron: '40 18 * * *'
+    - cron: '10 23 * * *'
+    - cron: '10 2 * * *'
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: publish }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm test
+      - if: github.event_name != 'push'
+        run: npm run build
+      # The commit keeps recent days for the next build, and stops GitHub pausing the schedule for inactivity.
+      - if: github.event_name != 'push'
+        run: |
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add data/timetable.json
+          git diff --cached --quiet || { git commit -m "chore: update timetable" && git push; }
+      - run: mkdir _site && cp -r index.html app.js lib.js sw.js style.css a b auto icons data _site/
+      - uses: actions/upload-pages-artifact@v3
+      - id: deploy
+        uses: actions/deploy-pages@v4
