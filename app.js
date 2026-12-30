@@ -166,6 +166,7 @@ const changes = j => j.legs.length === 1 ? 'ישיר'
   : 'החלפה ב' + j.legs.slice(0, -1).map(l => name(l.run.stops[l.k].id)).join(' וב')
 function times(j) {
   const e = document.createElement('bdi')
+  e.dir = 'rtl' // digits alone would lay out left to right, leaving the arrow pointing at the departure
   if (j.leaves !== j.dep) { const s = document.createElement('s'); s.textContent = clock(j.dep); e.append(s, ' ') }
   e.append(`${clock(j.leaves)} ← ${clock(j.lands)}`)
   return e

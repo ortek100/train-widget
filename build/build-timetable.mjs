@@ -8,15 +8,28 @@ import { join } from 'node:path'
 import { keepRecent } from './keep-recent.mjs'
 
 const FEED = 'https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip'
+// The Ministry's server is unreachable from some of GitHub's machines. A later run usually gets through, so a
+// failed download only matters once the published timetable has gone this long without an update.
+const MAX_AGE_DAYS = 3
 const RAIL_AGENCY = '2'
 // One station that the feed lists as two stops, one per track pair.
 const MERGE = { 42507: '37388' }
 const RENAME = { 37388: 'מרכזית המפרץ' }
 
+const file = new URL('../data/timetable.json', import.meta.url)
+const previous = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null
+
 let zip = process.argv[2]
 if (!zip) {
   zip = join(mkdtempSync(join(tmpdir(), 'gtfs-')), 'feed.zip')
-  execFileSync('curl', ['-fsS', '--retry', '4', '--retry-all-errors', '-m', '900', '-o', zip, FEED], { stdio: 'inherit' })
+  try {
+    execFileSync('curl', ['-fsS', '--connect-timeout', '20', '--retry', '3', '--retry-all-errors', '-m', '600', '-o', zip, FEED], { stdio: 'inherit' })
+  } catch (error) {
+    const age = previous ? (Date.now() - Date.parse(previous.built)) / 86_400_000 : Infinity
+    if (age > MAX_AGE_DAYS) throw error
+    console.log(`::warning::Feed unreachable; keeping the timetable from ${previous.built}`)
+    process.exit(0)
+  }
 }
 
 // Rail rows contain no quoted commas, so a plain split is enough; the column check guards that.
@@ -73,8 +86,6 @@ const result = trips.filter(t => service[t.service_id]).map(t => [
 if (result.length < 500 || Object.keys(stops).length < 50) {
   throw new Error(`Suspicious feed: ${result.length} trips, ${Object.keys(stops).length} stations`)
 }
-const file = new URL('../data/timetable.json', import.meta.url)
-const previous = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null
 writeFileSync(file, JSON.stringify({
   built: new Date().toISOString(),
   until: result.map(t => t[1][2]).sort().at(-1),
